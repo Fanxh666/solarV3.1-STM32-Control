@@ -1,0 +1,10 @@
+/Build/
+/Debug/
+/Release/
+*.elf
+*.bin
+*.map
+*.o
+*.d
+.mxproject
+/MDK-ARM/
