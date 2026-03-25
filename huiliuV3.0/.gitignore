@@ -1,0 +1,8 @@
+cmake-build*
+CMakeLists.txt
+.idea
+.idea/*
+.idea/runConfigurations
+.idea/shelf
+.*project
+mx.scratch
