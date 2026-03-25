@@ -11,19 +11,61 @@ PLC645Handle hPLC645;
 WorkingData_t PLC_status_data;
 
 uint8_t PLC_Generate_CRC8(const uint8_t *data, const uint8_t len);
+static uint8_t plc_local_address[6] = PLC_MANUAL_ADDRESS_DEFAULT;
+static const uint8_t plc_master_address[6] = {0x09, 0x00, 0x00, 0x00, 0x00, 0x00};
 
 #ifdef _PLC_SLAVE_
 
 uint8_t addr = 0x01;
 
-void PLC645Init(void)
+static uint8_t PLC_ReadAddressFromDipSwitch(void)
 {
     uint8_t temp[4];
     temp[0] = HAL_GPIO_ReadPin(MYADDRESSBIT0PORT, MYADDRESSBIT0PIN);
     temp[1] = HAL_GPIO_ReadPin(MYADDRESSBIT1PORT, MYADDRESSBIT1PIN);
     temp[2] = HAL_GPIO_ReadPin(MYADDRESSBIT2PORT, MYADDRESSBIT2PIN);
     temp[3] = HAL_GPIO_ReadPin(MYADDRESSBIT3PORT, MYADDRESSBIT3PIN);
-    MYADDRESS = temp[3] + temp[2] * 2 + temp[1] * 4 + temp[0] * 8;
+    return (uint8_t)(temp[3] + temp[2] * 2 + temp[1] * 4 + temp[0] * 8);
+}
+
+static void PLC_SetLocalAddressFromDipSwitch(void)
+{
+    memset(plc_local_address, 0, sizeof(plc_local_address));
+    plc_local_address[0] = PLC_ReadAddressFromDipSwitch();
+}
+
+static uint8_t PLC_IsAddressMatch(const uint8_t *rx_address)
+{
+    if (memcmp(rx_address, plc_local_address, sizeof(plc_local_address)) == 0)
+    {
+        return 1;
+    }
+
+    if (rx_address[0] == 0xAA)
+    {
+        uint8_t is_broadcast = 1;
+        for (uint8_t i = 1; i < sizeof(plc_local_address); i++)
+        {
+            if (rx_address[i] != 0x00)
+            {
+                is_broadcast = 0;
+                break;
+            }
+        }
+        return is_broadcast;
+    }
+
+    return 0;
+}
+
+void PLC645Init(void)
+{
+#if PLC_ADDRESS_SOURCE_CODE
+    memcpy(plc_local_address, (uint8_t[6])PLC_MANUAL_ADDRESS_DEFAULT, sizeof(plc_local_address));
+#else
+    PLC_SetLocalAddressFromDipSwitch();
+#endif
+    MYADDRESS = plc_local_address[0];
     HAL_UARTEx_ReceiveToIdle_DMA(&PLChuart, hPLC645.rx_buf, sizeof(hPLC645.rx_buf));
 }
 #endif
@@ -46,15 +88,14 @@ void PLC645Init(void)
 #endif
 
 
-void PLC_Creat645Frame(const uint8_t TargetAddress, const uint8_t FuncCode, uint8_t datalengtn, const uint8_t *data)
+void PLC_Creat645Frame(const uint8_t *TargetAddress, const uint8_t FuncCode, uint8_t datalengtn, const uint8_t *data)
 {
     //前导码
     for(int i = 0; i < 4; i++){hPLC645.tx_buf[i] = 0xFE;}
     //起始符
     hPLC645.tx_buf[4] = 0x68;
     //从站地址
-    hPLC645.tx_buf[5] = TargetAddress;
-    for(int i = 6; i < 11; i++){hPLC645.tx_buf[i] = 0x00;}
+    memcpy(&hPLC645.tx_buf[5], TargetAddress, 6);
 
     hPLC645.tx_buf[11] = 0X68;
     //功能码
@@ -83,8 +124,7 @@ void PLCAnswerAddress(void)
     //起始符
     hPLC645.resp_buf[4] = 0x68;
     //从站地址
-    hPLC645.resp_buf[5] = MYADDRESS;
-    for(int i = 6; i < 11; i++){hPLC645.resp_buf[i] = 0x00;}
+    memcpy(&hPLC645.resp_buf[5], plc_local_address, sizeof(plc_local_address));
 
     hPLC645.resp_buf[11] = 0X68;
     //功能码
@@ -92,8 +132,7 @@ void PLCAnswerAddress(void)
     //数据域长度
     hPLC645.resp_buf[13] = 6;
     //数据域
-    hPLC645.resp_buf[14] = MYADDRESS + 0x33;
-    for(int i = 15; i < 14 + 6; i++){hPLC645.resp_buf[i] = 0x33;}
+    for(int i = 0; i < 6; i++){hPLC645.resp_buf[14 + i] = plc_local_address[i] + 0x33;}
     //校验码
     hPLC645.resp_buf[14 + 6] = PLC_Generate_CRC8(hPLC645.resp_buf, 16 + 6);
     //结束符
@@ -191,18 +230,18 @@ void PLC645_CreatReadDataFrame(void)
     PLC_status_data.OutputCurrent = powerData.outputCurrent;
     PLC_status_data.Temperature = powerData.temperature;
     PLC_status_data.ErrorCode = errorState.error_code;
-    uint8_t tempdata[14];
-    tempdata[0] = MYADDRESS;
-    tempdata[1] = mes_count;
-    *(uint16_t*)(tempdata+2) = (uint16_t)(PLC_status_data.InputVoltage * 1000);
-    *(uint16_t*)(tempdata + 4) = (uint16_t)(PLC_status_data.OutputVoltage * 1000);
-    *(uint16_t*)(tempdata + 6) = (uint16_t)(PLC_status_data.InputCurrent * 1000);
-    *(uint16_t*)(tempdata + 8) = (uint16_t)(PLC_status_data.OutputCurrent * 1000);
-    *(uint16_t*)(tempdata + 10) = (uint16_t)(PLC_status_data.Temperature * 100);
-    *(uint16_t*)(tempdata + 12) = PLC_status_data.ErrorCode;
+    uint8_t tempdata[19];
+    memcpy(tempdata, plc_local_address, sizeof(plc_local_address));
+    tempdata[6] = mes_count;
+    *(uint16_t*)(tempdata + 7) = (uint16_t)(PLC_status_data.InputVoltage * 1000);
+    *(uint16_t*)(tempdata + 9) = (uint16_t)(PLC_status_data.OutputVoltage * 1000);
+    *(uint16_t*)(tempdata + 11) = (uint16_t)(PLC_status_data.InputCurrent * 1000);
+    *(uint16_t*)(tempdata + 13) = (uint16_t)(PLC_status_data.OutputCurrent * 1000);
+    *(uint16_t*)(tempdata + 15) = (uint16_t)(PLC_status_data.Temperature * 100);
+    *(uint16_t*)(tempdata + 17) = PLC_status_data.ErrorCode;
     hPLC645.tx_length = sizeof(tempdata);
 
-    PLC_Creat645Frame(MASTERADDR,TRANSPARENTTRANSMISSON,hPLC645.tx_length,tempdata);
+    PLC_Creat645Frame(plc_master_address,TRANSPARENTTRANSMISSON,hPLC645.tx_length,tempdata);
     hPLC645.tx_length += 16;
 }
 void PLC645TransparentTranReso(const uint8_t startIndex)
@@ -239,7 +278,7 @@ void PLC645Reso(void)
 #endif
         return;
     }
-    if(hPLC645.rx_buf[startIndex + 1] != MYADDRESS && hPLC645.rx_buf[startIndex + 1] != 0xAA)
+    if(!PLC_IsAddressMatch(&hPLC645.rx_buf[startIndex + 1]))
         return;
     switch (hPLC645.rx_buf[startIndex + FuncCodeOffset])
     {
@@ -260,7 +299,8 @@ void PLC645Reso(void)
 void PLCMasterReadData(const uint8_t SlaveAddress)
 {
     uint8_t tempdata=MASTERREAD;
-    PLC_Creat645Frame(SlaveAddress,TRANSPARENTTRANSMISSON,1,&tempdata);
+    uint8_t target_address[6] = {SlaveAddress, 0x00, 0x00, 0x00, 0x00, 0x00};
+    PLC_Creat645Frame(target_address,TRANSPARENTTRANSMISSON,1,&tempdata);
     HAL_UART_Transmit_DMA(&PLChuart, hPLC645.tx_buf, 16+1);
 }
 

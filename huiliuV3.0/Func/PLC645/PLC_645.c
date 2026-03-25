@@ -9,6 +9,8 @@ WorkingData_t PLC_status_data;
 
 uint8_t ReadMainDeviceFlag = 0;
 uint8_t PLC_Generate_CRC8(const uint8_t *data, const uint8_t len);
+static uint8_t plc_local_address[6] = PLC_LOCAL_ADDRESS_DEFAULT;
+static const uint8_t plc_manual_addr_table[MAXQuantity_Of_Slaves][6] = PLC_MANUAL_ADDR_TABLE_DEFAULT;
 
 #ifdef _PLC_SLAVE_
 
@@ -43,10 +45,22 @@ uint16_t dataOfSlave[MAXQuantity_Of_Slaves][7];
 
 void Updata_PLC_Subnumber(void)
 {
+#if PLC_ADDR_TABLE_SOURCE_CODE
+    hPLC645.slave_count = PLC_MANUAL_SLAVE_COUNT;
+    memcpy(hPLC645.Addrsheet, plc_manual_addr_table, sizeof(plc_manual_addr_table));
+#else
     DynamicStorage tempaddr;
-    Load_Address_Data(&tempaddr);
-    hPLC645.slave_count = tempaddr.address_count;
-    memcpy(&hPLC645.Addrsheet, tempaddr.address_data, sizeof(tempaddr.address_data));
+    if (Load_Address_Data(&tempaddr))
+    {
+        hPLC645.slave_count = tempaddr.address_count;
+        memcpy(hPLC645.Addrsheet, tempaddr.address_data, sizeof(tempaddr.address_data));
+    }
+    else
+    {
+        hPLC645.slave_count = 0;
+        memset(hPLC645.Addrsheet, 0, sizeof(hPLC645.Addrsheet));
+    }
+#endif
 }
 
 void PLC645Init(void)
@@ -94,8 +108,12 @@ void PLCAnswerAddress(void)
     //起始符
     hPLC645.tx_buf[4] = 0x68;
     //从站地址
+#if PLC_LOCAL_ADDRESS_SOURCE_CODE
+    memcpy(&hPLC645.tx_buf[5], plc_local_address, sizeof(plc_local_address));
+#else
     hPLC645.tx_buf[5] = MYADDRESS;
     for(int i = 6; i < 11; i++){hPLC645.tx_buf[i] = 0x00;}
+#endif
 
     hPLC645.tx_buf[11] = 0X68;
     //功能码
@@ -103,8 +121,12 @@ void PLCAnswerAddress(void)
     //数据域长度
     hPLC645.tx_buf[13] = 6;
     //数据域
+#if PLC_LOCAL_ADDRESS_SOURCE_CODE
+    for(int i = 0; i < 6; i++){hPLC645.tx_buf[14 + i] = plc_local_address[i] + 0x33;}
+#else
     hPLC645.tx_buf[14] = MYADDRESS + 0x33;
     for(int i = 15; i < 14 + 6; i++){hPLC645.tx_buf[i] = 0x33;}
+#endif
     //校验码
     hPLC645.tx_buf[14 + 6] = PLC_Generate_CRC8(hPLC645.tx_buf, 16 + 6);
     //结束符
@@ -333,6 +355,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == PLC_TIM)
     {
+        if (hPLC645.slave_count == 0)
+        {
+            return;
+        }
         HAL_TIM_Base_Stop_IT(&PLC_htim);
         questcent++;
         PLCMasterReadData(PLC_AddrCnt);

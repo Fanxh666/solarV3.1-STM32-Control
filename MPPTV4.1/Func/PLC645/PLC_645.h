@@ -21,10 +21,33 @@ extern UART_HandleTypeDef huart3;
 #define _PLC_SLAVE_
 // #define _PLC_MASTER_
 
+/*
+ * 地址来源选择:
+ * 1: 直接使用下面定义的 6 字节地址
+ * 0: 继续使用拨码开关读取地址
+ */
+#define PLC_ADDRESS_SOURCE_CODE 1
+
+#define PLC_MANUAL_ADDRESS_BYTE0 0x01
+#define PLC_MANUAL_ADDRESS_BYTE1 0x02
+#define PLC_MANUAL_ADDRESS_BYTE2 0x00
+#define PLC_MANUAL_ADDRESS_BYTE3 0x00
+#define PLC_MANUAL_ADDRESS_BYTE4 0x00
+#define PLC_MANUAL_ADDRESS_BYTE5 0x01
+
+#define PLC_MANUAL_ADDRESS_DEFAULT \
+    { \
+        PLC_MANUAL_ADDRESS_BYTE0, \
+        PLC_MANUAL_ADDRESS_BYTE1, \
+        PLC_MANUAL_ADDRESS_BYTE2, \
+        PLC_MANUAL_ADDRESS_BYTE3, \
+        PLC_MANUAL_ADDRESS_BYTE4, \
+        PLC_MANUAL_ADDRESS_BYTE5 \
+    }
+
 #ifdef _PLC_SLAVE_
 extern uint8_t addr;
 #define MYADDRESS  addr    //本机地址
-#define MASTERADDR 0x09   //主机地址
 #endif
 
 #ifdef _PLC_MASTER_
@@ -111,6 +134,6 @@ void PLCMasterReadData(const uint8_t SlaveAddress);
 #endif
 
 void PLC645Init(void);
-void PLC_Creat645Frame(const uint8_t TargetAddress, const uint8_t FuncCode, uint8_t datalengtn, const uint8_t *data);
+void PLC_Creat645Frame(const uint8_t *TargetAddress, const uint8_t FuncCode, uint8_t datalengtn, const uint8_t *data);
 void PLC645_CreatReadDataFrame(void);
 #endif //PLC_645_H

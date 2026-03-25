@@ -14,6 +14,38 @@ extern UART_HandleTypeDef huart1;
 // #define _PLC_SLAVE_
 #define _PLC_MASTER_
 
+/*
+ * 本机地址来源:
+ * 1: 直接使用下面定义的 6 字节地址
+ * 0: 使用协议里的默认地址格式
+ */
+#define PLC_LOCAL_ADDRESS_SOURCE_CODE 1
+
+/*
+ * 从机地址表来源:
+ * 1: 直接使用下面定义的程序内地址表
+ * 0: 使用蓝牙下发并保存在 EEPROM 中的地址表
+ */
+#define PLC_ADDR_TABLE_SOURCE_CODE 1
+
+#define PLC_LOCAL_ADDRESS_BYTE0 0x01
+#define PLC_LOCAL_ADDRESS_BYTE1 0x01
+#define PLC_LOCAL_ADDRESS_BYTE2 0x00
+#define PLC_LOCAL_ADDRESS_BYTE3 0x00
+#define PLC_LOCAL_ADDRESS_BYTE4 0x00
+#define PLC_LOCAL_ADDRESS_BYTE5 0x01
+
+#define PLC_MANUAL_SLAVE_COUNT 8
+
+#define PLC_MANUAL_SLAVE1_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x01}
+#define PLC_MANUAL_SLAVE2_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x02}
+#define PLC_MANUAL_SLAVE3_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x03}
+#define PLC_MANUAL_SLAVE4_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x04}
+#define PLC_MANUAL_SLAVE5_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x05}
+#define PLC_MANUAL_SLAVE6_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x06}
+#define PLC_MANUAL_SLAVE7_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x07}
+#define PLC_MANUAL_SLAVE8_ADDR {0x01, 0x02, 0x00, 0x00, 0x00, 0x08}
+
 #ifdef _PLC_SLAVE_
 extern uint8_t addr;
 #define MYADDRESS  addr    //本机地址
@@ -46,6 +78,28 @@ extern TIM_HandleTypeDef htim2;
 #endif
 
 #define PLC_645_BUF_SIZE 256       // 定义缓冲区大小
+
+#define PLC_LOCAL_ADDRESS_DEFAULT \
+    { \
+        PLC_LOCAL_ADDRESS_BYTE0, \
+        PLC_LOCAL_ADDRESS_BYTE1, \
+        PLC_LOCAL_ADDRESS_BYTE2, \
+        PLC_LOCAL_ADDRESS_BYTE3, \
+        PLC_LOCAL_ADDRESS_BYTE4, \
+        PLC_LOCAL_ADDRESS_BYTE5 \
+    }
+
+#define PLC_MANUAL_ADDR_TABLE_DEFAULT \
+    { \
+        PLC_MANUAL_SLAVE1_ADDR, \
+        PLC_MANUAL_SLAVE2_ADDR, \
+        PLC_MANUAL_SLAVE3_ADDR, \
+        PLC_MANUAL_SLAVE4_ADDR, \
+        PLC_MANUAL_SLAVE5_ADDR, \
+        PLC_MANUAL_SLAVE6_ADDR, \
+        PLC_MANUAL_SLAVE7_ADDR, \
+        PLC_MANUAL_SLAVE8_ADDR \
+    }
 
 
 /*DLT645-2007协议*/
