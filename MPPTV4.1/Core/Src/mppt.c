@@ -29,6 +29,9 @@ uint8_t MpptSSAEnable = 0;      // 全局变量定义
 uint8_t MpptControlMode = 0;    // 全局变量定义
 SSA_Algorithm ssaAlgo;          // 全局变量定义
 
+static void PID_ResetState(PID *pid);
+static void CTRL_ResetLoops(void);
+
 uint8_t control_init(){
     pv_state = PV_STANDBY;
     //Firstsetboostduty(BOOST_DUTYINIT);
@@ -45,7 +48,15 @@ uint8_t control_init(){
     // 默认使用P&O算法
     MPPT_SwitchAlgorithm(1);  // P&O算法
 
+    ctrlSetting.softRef = powerData.outputVoltage;
+    CTRL_ResetLoops();
     ctrlDebugMode = CTRL_NORMAL;
+
+#if DEBUG_FORCE_CV_MODE_AT_BOOT
+    ctrlSetting.targetVoltage = DEBUG_FORCE_CV_TARGET_VOLTAGE;
+    ctrlSetting.softRef = powerData.outputVoltage;
+    CTRL_SetMode(2);
+#endif
 
     HAL_TIM_Base_Start_IT(&htim6);
     return 1;
@@ -101,13 +112,29 @@ PID VOUTPI = PID_DEFAULTS; //Vout PI调节器
 PID IINPI = PID_DEFAULTS; //Iout PI调节器
 PID VINPI = PID_DEFAULTS; //Vin PI调节器
 
+static void PID_ResetState(PID *pid){
+    if (pid == NULL) return;
+
+    pid->Err = 0.0f;
+    pid->Err_1 = 0.0f;
+    pid->Err_2 = 0.0f;
+    pid->Out = 0.0f;
+    pid->Out_1 = 0.0f;
+}
+
+static void CTRL_ResetLoops(void){
+    PID_ResetState(&VOUTPI);
+    PID_ResetState(&IINPI);
+    PID_ResetState(&VINPI);
+}
+
 
 void PidInit(){
     softref = 40.0f;
-    VOUTPI.Kp=1.2f;
-    VOUTPI.Ki=20.0f;
+    VOUTPI.Kp = 0.0008f;
+    VOUTPI.Ki = 0.0002f;
     //VOUTPI.Kd = 0.005f;
-    VOUTPI.T=T0;
+    VOUTPI.T = T0;
 
     IINPI.Kp=1.2f;
     IINPI.Ki=20.0f;
@@ -135,23 +162,24 @@ void PidInit(){
 //    VOUTPI.OutMin=0.7f*(htim5.Init.Period+1);
 
 
-    VOUTPI.OutMax=10.0f;
-    VOUTPI.OutMin=-10.0f;
+    VOUTPI.OutMax = 0.01f;
+    VOUTPI.OutMin = -0.01f;
 
 
     IINPI.OutMax=5.0f;
     IINPI.OutMin=-5.0f;
 
+    VOUTPI.mode = PID_INCREMENTAL;  // 输出稳压 PI
     VINPI.mode = PID_INCREMENTAL;   // 输入电压 PI
     IINPI.mode = PID_POSITION;      // 保持原样
-    VOUTPI.mode = PID_POSITION;     // 保持原样
-
+    CTRL_ResetLoops();
 }
 float VboostRamp = 5.0f;
 static uint8_t Ov_sign = 0;
 // 在函数外部或静态变量区定义
 static float ssa_locked_power = 0.0f;
 static uint16_t ssa_restart_cnt = 0;
+static uint8_t cv_input_ready = 0;
 
 void maincontrol1(){
     // ================= 1. 基础安全保护 (保持不变) =================
@@ -211,6 +239,53 @@ void maincontrol1(){
                 pv_state = LIMIT_CURRENT_MODE;
             }
         }
+    }
+
+    if (pv_state == STABLE_VOLTAGE_MODE) {
+        if (control_time % 9 == 0) {
+            float target_voltage = ctrlSetting.targetVoltage;
+            float cv_min_input_voltage_off = target_voltage * CV_MIN_INPUT_VOLTAGE_RATIO_OFF;
+            float cv_min_input_voltage_on  = target_voltage * CV_MIN_INPUT_VOLTAGE_RATIO_ON;
+
+            if (cv_input_ready) {
+                if (powerData.inputVoltage < cv_min_input_voltage_off) {
+                    cv_input_ready = 0;
+                }
+            } else {
+                if (powerData.inputVoltage >= cv_min_input_voltage_on) {
+                    cv_input_ready = 1;
+                }
+            }
+
+            if (!cv_input_ready) {
+                setDCclose();
+                ctrlSetting.softRef = powerData.outputVoltage;
+                CTRL_ResetLoops();
+                HAL_TIM_Base_Start_IT(&htim6);
+                return;
+            }
+
+            if (ctrlSetting.softRef < target_voltage) {
+                ctrlSetting.softRef += 0.05f;
+                if (ctrlSetting.softRef > target_voltage) {
+                    ctrlSetting.softRef = target_voltage;
+                }
+            } else if (ctrlSetting.softRef > target_voltage) {
+                ctrlSetting.softRef -= 0.05f;
+                if (ctrlSetting.softRef < target_voltage) {
+                    ctrlSetting.softRef = target_voltage;
+                }
+            }
+
+            VOUTPI.Ref = ctrlSetting.softRef;
+            VOUTPI.Fdb = powerData.outputVoltage;
+            VOUTPI.Err = VOUTPI.Ref - VOUTPI.Fdb;
+            VOUTPI.calc(&VOUTPI);
+            setboostduty_safe(nowdutyA - VOUTPI.Out);
+        }
+
+        HAL_TIM_Base_Start_IT(&htim6);
+        return;
     }
 
     // ==================== 4. MPPT 算法 ====================
@@ -363,7 +438,9 @@ ControlSetting ctrlSetting = {
 void CTRL_SetVoltage(float voltage) {
     if (voltage >= 20.0f && voltage <= NO_LOAD_VOLTAGE) {
         ctrlSetting.targetVoltage = voltage;
-        ctrlSetting.softRef = voltage;
+        if (pv_state != STABLE_VOLTAGE_MODE) {
+            ctrlSetting.softRef = voltage;
+        }
         COM_printf("Target voltage set to: %.1fV\r\n", voltage);
     } else {
         COM_printf("Error: Voltage out of range (20.0V - %.1fV)\r\n", NO_LOAD_VOLTAGE);
@@ -375,16 +452,25 @@ void CTRL_SetMode(uint8_t mode) {
     switch(mode) {
         case 0:  // 自动模式
             ctrlSetting.manualModeEnable = 0;
+            ctrlSetting.mpptModeEnable = 1;
+            CTRL_ResetLoops();
             COM_printf("Mode: AUTO (system decides)\r\n");
             break;
         case 1:  // MPPT模式
             ctrlSetting.manualModeEnable = 1;
             ctrlSetting.mpptModeEnable = 1;
+            pv_state = PV_MPPT_TRACK;
+            ctrlSetting.softRef = ctrlSetting.targetVoltage;
+            CTRL_ResetLoops();
             COM_printf("Mode: FORCED MPPT\r\n");
             break;
         case 2:  // 稳压模式
             ctrlSetting.manualModeEnable = 1;
             ctrlSetting.mpptModeEnable = 0;
+            pv_state = STABLE_VOLTAGE_MODE;
+            ctrlSetting.softRef = powerData.outputVoltage;
+            cv_input_ready = 0;
+            CTRL_ResetLoops();
             COM_printf("Mode: FORCED CV (%.1fV)\r\n", ctrlSetting.targetVoltage);
             break;
         case 3:  // 限流模式

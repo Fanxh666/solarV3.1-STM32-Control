@@ -35,6 +35,14 @@
     #define MIN_RECOVERY_TIME_MS  5000  // 故障后至少等待5秒再尝试恢复
     #define REC_CONDITION (nowdata.inputVoltage < MAX_INPUT_VOLTAGE*0.9)&&(nowdata.inputCurrent < 0.8*MAX_INPUT_CURRENT)&&(nowdata.temperature < MAX_TEMPERATURE - 5.0f)
 
+    // 调试启动开关: 烧录前改这里
+    // 0 = 按原有逻辑启动
+    // 1 = 上电后直接进入输出稳压模式
+    #define DEBUG_FORCE_CV_MODE_AT_BOOT 1
+    #define DEBUG_FORCE_CV_TARGET_VOLTAGE 48.2f
+    #define CV_MIN_INPUT_VOLTAGE_RATIO_OFF 0.30f
+    #define CV_MIN_INPUT_VOLTAGE_RATIO_ON  0.32f
+
     #define NONE_FAULT 0x00
     #define FAULT_OV_INPUT_CURRENT   0x01
     #define FAULT_OV_INPUT_VOLTAGE   0x02
